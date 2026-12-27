@@ -38,7 +38,7 @@ jobs:
           test "$(uname -m)" = "${{ matrix.arch }}"
           brew update
           brew tap swise01/rvl-test "$GITHUB_WORKSPACE"
-          brew install --build-from-source swise01/rvl-test/radio-valley-live
+          brew install swise01/rvl-test/radio-valley-live
           brew test swise01/rvl-test/radio-valley-live
           "$(brew --prefix python@3.13)/bin/python3.13" tests/smoke.py
       - name: Remove test package

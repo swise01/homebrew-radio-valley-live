@@ -6,6 +6,7 @@ class RadioValleyLive < Formula
   url "https://github.com/swise01/radio-valley-live-release/archive/refs/tags/v1.3.0.tar.gz"
   sha256 "541a82a153fa4b5175d5f45860157051a2a0ec03eb77539e9171b4ac3524dd37"
   license "AGPL-3.0-only"
+  revision 1
 
   depends_on :macos
   depends_on "python@3.13"
@@ -74,11 +75,73 @@ class RadioValleyLive < Formula
     wheels.each do |name, filename|
       cp resource(name).cached_download, wheelhouse/filename
     end
-    ENV["PIP_NO_INDEX"] = "1"
-    ENV["PIP_DISABLE_PIP_VERSION_CHECK"] = "1"
-    system Formula["python@3.13"].opt_bin/"python3.13", "-m", "pip",
-           "--python=#{venv.root}/bin/python", "install", "--no-index", "--no-deps",
-           "--no-build-isolation", "--disable-pip-version-check", "--no-compile",
+    # All nine resources are checksum-pinned, pure library wheels (no .data
+    # scripts, native extensions or entry-point executables needed by RVL).
+    # Build directly into the fresh isolated venv, never depend on host pip.
+    # Homebrew Python built from source on Intel may have no accessible pip.
+    installer = <<~'PYTHON'
+      import base64, csv, hashlib, io, stat, sys, sysconfig, zipfile
+      from pathlib import Path, PurePosixPath
+
+      def require(condition, message):
+          if not condition:
+              raise RuntimeError(message)
+
+      prefix = Path(sys.prefix).resolve()
+      root = Path(sysconfig.get_path("purelib")).resolve()
+      require(sys.prefix != sys.base_prefix and root.is_relative_to(prefix),
+              "The private virtual environment could not be verified")
+      root.mkdir(parents=True, exist_ok=True)
+      used = set()
+      for source in sys.argv[1:]:
+          with zipfile.ZipFile(source) as wheel:
+              members = {}
+              total = 0
+              for entry in wheel.infolist():
+                  name = entry.filename
+                  path = PurePosixPath(name)
+                  require(not path.is_absolute() and ".." not in path.parts
+                          and "\\" not in name and ":" not in name,
+                          "Unsafe wheel member")
+                  if entry.is_dir():
+                      continue
+                  total += entry.file_size
+                  require(name == str(path) and name not in members
+                          and total <= 32 * 1024 * 1024
+                          and stat.S_IFMT(entry.external_attr >> 16) in (0, stat.S_IFREG)
+                          and not any(part.endswith(".data") for part in path.parts)
+                          and path.suffix.lower() not in (".pth", ".so", ".dylib", ".dll", ".exe", ".pyd"),
+                          "Unsupported wheel member")
+                  members[name] = wheel.read(entry)
+              records = [name for name in members if name.endswith(".dist-info/RECORD")]
+              metadata = [name for name in members if name.endswith(".dist-info/WHEEL")]
+              require(len(records) == len(metadata) == 1, "Invalid wheel metadata")
+              record, meta = records[0], members[metadata[0]].decode("utf-8")
+              require("Root-Is-Purelib: true" in meta.splitlines()
+                      and "Tag: py3-none-any" in meta.splitlines(), "Expected a pure Python 3 wheel")
+              indexed = {}
+              for row in csv.reader(io.StringIO(members[record].decode("utf-8"))):
+                  require(len(row) == 3 and row[0] not in indexed, "Invalid wheel RECORD")
+                  indexed[row[0]] = row[1:]
+              require(set(indexed) == set(members), "Wheel RECORD inventory mismatch")
+              require(indexed[record] == ["", ""], "Invalid RECORD metadata")
+              for name, data in members.items():
+                  if name != record:
+                      digest = "sha256=" + base64.urlsafe_b64encode(hashlib.sha256(data).digest()).rstrip(b"=").decode()
+                      require(indexed[name] == [digest, str(len(data))], "Wheel RECORD hash mismatch")
+                  target = root / name
+                  key = name.casefold()
+                  require(key not in used and not target.exists() and not target.is_symlink()
+                          and target.parent.resolve().is_relative_to(root), "Wheel file collision")
+                  used.add(key)
+              for name, data in members.items():
+                  target = root / name
+                  target.parent.mkdir(parents=True, exist_ok=True)
+                  with target.open("xb") as out:
+                      out.write(data)
+      print("Installed verified pure Python libraries in the private virtual environment.")
+    PYTHON
+    system venv.root/"bin/python", "-IB", "-c", installer,
            *wheels.values.map { |filename| wheelhouse/filename }
     (bin/"radio-valley-live").write <<~SH
       #!/bin/sh

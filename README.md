@@ -2,9 +2,9 @@
 
 Homebrew-managed macOS packaging for [Radio Valley Live](https://github.com/swise01/radio-valley-live-release), the self-hosted home dashboard and wallboard.
 
-**Early macOS distribution, version 1.3.0.** The formula installs the exact release source and nine checksum-pinned pure Python wheels. Homebrew manages Python 3.13. No global pip packages, separate Python installer, automatic startup, or DMG required. The formula is maintained here, not in Homebrew core.
+**Early macOS distribution, version 1.3.0.** The formula installs the exact release source and nine checksum-pinned pure Python wheels. Homebrew manages Python 3.13. No pip dependency, global pip packages, separate Python installer, automatic startup, or DMG required. The formula is maintained here, not in Homebrew core.
 
-Native Intel Mac runtime smoke testing has passed with an existing Homebrew Python installation. Check the [native Intel and Apple Silicon CI jobs](https://github.com/swise01/homebrew-radio-valley-live/actions/workflows/macos.yml) for clean dependency-resolving installation and testing results before relying on this package. Apple Silicon support is not considered verified until its job passes.
+The initial native Apple Silicon (macOS 15) CI passed clean installation, formula tests, runtime smoke tests, restart and uninstall. The independent Intel Mac runtime smoke also passed with existing Homebrew Python. However, Homebrew now treats Intel macOS as [Tier 3](https://docs.brew.sh/Support-Tiers), with no Intel bottles or upstream support; dependency builds can be slow or fail. The tap does not change or overwrite conflicting Python installations. See the [current native Intel and Apple Silicon CI jobs](https://github.com/swise01/homebrew-radio-valley-live/actions/workflows/macos.yml) for exact revision results. Apple Silicon remains the preferred Homebrew platform; Intel is best effort.
 
 ## Install and start
 
