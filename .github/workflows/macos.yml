@@ -1,0 +1,49 @@
+name: macOS Homebrew smoke tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mac-test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15-intel
+            arch: x86_64
+          - os: macos-15
+            arch: arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - name: Fetch exact public commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git fetch --depth 1 origin "${GITHUB_SHA}"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Clean formula installation
+        shell: bash
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_ANALYTICS: "1"
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = "${{ matrix.arch }}"
+          brew update
+          brew tap swise01/rvl-test "$GITHUB_WORKSPACE"
+          brew install --build-from-source swise01/rvl-test/radio-valley-live
+          brew test swise01/rvl-test/radio-valley-live
+          "$(brew --prefix python@3.13)/bin/python3.13" tests/smoke.py
+      - name: Remove test package
+        if: always()
+        shell: bash
+        run: |
+          if brew list --versions radio-valley-live; then brew uninstall swise01/rvl-test/radio-valley-live; fi
+          if brew tap | grep -Fxq swise01/rvl-test; then brew untap swise01/rvl-test; fi
