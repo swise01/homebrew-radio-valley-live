@@ -28,6 +28,32 @@ jobs:
           git fetch --depth 1 origin "${GITHUB_SHA}"
           git checkout --detach FETCH_HEAD
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Prepare known conflicting links on disposable Intel runner only
+        if: matrix.arch == 'x86_64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          # GitHub's Intel image has prelinked Python.org and OpenSSL 1.1.
+          # This is CI image preparation, never part of the package installer.
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(uname -m)" = x86_64
+          test "$(brew --prefix)" = /usr/local
+          for name in idle3.13 pip3.13 pydoc3.13 python3.13 python3.13-config; do
+            link="/usr/local/bin/$name"
+            if [[ -L "$link" && "$(readlink "$link")" = "/Library/Frameworks/Python.framework/Versions/3.13/bin/$name" ]]; then
+              echo "Removing known preinstalled Python.org runner symlink: $name"
+              rm -- "$link"
+            fi
+          done
+          link=/usr/local/bin/openssl
+          if [[ -L "$link" ]]; then
+            target="$(readlink "$link")"
+            if [[ "$target" = /usr/local/opt/openssl@1.1/bin/openssl || "$target" = ../opt/openssl@1.1/bin/openssl || "$target" = ../Cellar/openssl@1.1/*/bin/openssl ]]; then
+              echo 'Removing known OpenSSL 1.1 runner symlink'
+              rm -- "$link"
+            fi
+          fi
       - name: Clean formula installation
         shell: bash
         env:
@@ -38,9 +64,16 @@ jobs:
           test "$(uname -m)" = "${{ matrix.arch }}"
           brew update
           brew tap swise01/rvl-test "$GITHUB_WORKSPACE"
-          brew install swise01/rvl-test/radio-valley-live
-          brew test swise01/rvl-test/radio-valley-live
+          # Keep installer failures as failures, but if Homebrew installed the
+          # formula before a dependency link warning, capture runtime evidence.
+          install_status=0
+          brew install swise01/rvl-test/radio-valley-live || install_status=$?
+          if ! brew list --versions radio-valley-live; then echo "Formula was not installed"; exit 1; fi
+          test_status=0
+          brew test swise01/rvl-test/radio-valley-live || test_status=$?
           "$(brew --prefix python@3.13)/bin/python3.13" tests/smoke.py
+          test "$install_status" = 0
+          test "$test_status" = 0
       - name: Remove test package
         if: always()
         shell: bash
